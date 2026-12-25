@@ -13,6 +13,7 @@ use Oire\AppAttest\Value\AppIdentity;
 use Oire\AppAttest\Value\BundleId;
 use Oire\AppAttest\Value\Environment;
 use Oire\AppAttest\Value\TeamId;
+use phpseclib4\Crypt\EC;
 use phpseclib4\File\ASN1;
 use phpseclib4\File\ASN1\Constructed;
 use phpseclib4\File\ASN1\Types\BaseString;
@@ -86,13 +87,14 @@ final class BuildersTest extends TestCase
     }
 
     /**
-     * A genuine P-256 key holding "\n-" and ending in a dash, which phpseclib 4 takes for an empty PEM block.
+     * A genuine P-256 DER key that older phpseclib versions mistook for PEM.
      */
-    public function testKeyPhpseclibTakesForPemIsRecognized(): void
+    public function testPublicKeyWithPemLikeBytesLoadsFromDer(): void
     {
-        $misread = (string) hex2bin('3059301306072a8648ce3d020106082a8648ce3d03010703420004850a6289e8441920fa4329de54935bed23dcb2665e3ba61315b8ee0a2d640994fa27b1309618e061c8f3d61ab6efc5dc73ac2529598612c477a9d6e3d8e7862d');
+        $der = (string) hex2bin('3059301306072a8648ce3d020106082a8648ce3d03010703420004850a6289e8441920fa4329de54935bed23dcb2665e3ba61315b8ee0a2d640994fa27b1309618e061c8f3d61ab6efc5dc73ac2529598612c477a9d6e3d8e7862d');
 
-        self::assertTrue(Pem::isMistakenForPemByPhpseclib($misread));
+        $key = EC::loadPublicKey($der);
+        self::assertSame($der, $key->toString('PKCS8', ['binary' => true]));
         self::assertFalse(Pem::isMistakenForPemByPhpseclib(Pem::toDer(EcKey::generate()->publicKeyPem)));
     }
 
@@ -130,8 +132,9 @@ final class BuildersTest extends TestCase
 
         self::assertFalse(self::isCa($attestation->intermediateDer));
         self::assertTrue(self::hasKeyCertSign($attestation->intermediateDer));
-        self::assertTrue(self::isIssuerOf($attestation->intermediateDer, $attestation->credentialDer));
-        self::assertTrue(self::issuedBy($attestation->credentialDer, $attestation->intermediateDer));
+        // The fixture is correctly signed but the intermediate is not authorized to issue certificates.
+        self::assertTrue(self::signedBy($attestation->credentialDer, $attestation->intermediateDer));
+        self::assertFalse(self::isIssuerOf($attestation->intermediateDer, $attestation->credentialDer));
     }
 
     public function testCertificatesSplitAndJoinBackUnchanged(): void
